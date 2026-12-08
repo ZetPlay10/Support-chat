@@ -245,27 +245,45 @@ sequenceDiagram
 sequenceDiagram
     actor C as Client
     participant FC as React (client)
-    participant WS as WebSocket / STOMP
+    participant WS as STOMP /ws<br/>(StompAuthChannelInterceptor)
+    participant CC as ChatController
     participant MS as MessageService
     participant DB as PostgreSQL
+    participant CB as ChatBroadcaster
     participant FA as React (agent)
     actor AG as Agent
 
-    FC->>WS: CONNECT /ws (header Authorization: Bearer JWT)
-    FA->>WS: CONNECT /ws (JWT)
+    FC->>WS: CONNECT (header Authorization: Bearer JWT)
+    WS->>WS: validează JWT (JwtDecoder) → UserPrincipal pe sesiune
+    WS-->>FC: CONNECTED
+    FA->>WS: CONNECT (JWT)
+    WS-->>FA: CONNECTED
+    FC->>MS: GET /api/conversations/{id}/messages (REST: istoricul, confirmă accesul)
+    MS-->>FC: mesajele de până acum
     FC->>WS: SUBSCRIBE /topic/conversations/{id}
+    WS->>WS: aceleași reguli ca GET /api/conversations/{id}
     FA->>WS: SUBSCRIBE /topic/conversations/{id}
+    FC->>WS: SUBSCRIBE /user/queue/errors
 
-    C->>FC: scrie mesajul
-    FC->>WS: SEND /app/chat.send {conversationId, content}
-    WS->>MS: sendMessage(dto, principal)
-    MS->>MS: verifică dacă expeditorul face parte din conversație
+    C->>FC: scrie mesajul (Enter)
+    FC->>WS: SEND /app/conversations/{id}/send {content}
+    WS->>CC: frame cu utilizatorul în SecurityContext
+    CC->>MS: send(id, utilizator, content)
+    MS->>MS: @PreAuthorize + participant + conversație deschisă
     MS->>DB: INSERT INTO messages
-    DB-->>MS: mesaj salvat
-    MS-->>WS: broadcast către /topic/conversations/{id}
-    WS-->>FC: MESSAGE
+    MS->>MS: publică MessageSentEvent
+    DB-->>MS: commit
+    MS-->>CB: după commit (@TransactionalEventListener)
+    CB->>WS: /topic/conversations/{id} {type: MESSAGE_SENT, payload}
+    WS-->>FC: MESSAGE (mesajul apare, „trimis”)
     WS-->>FA: MESSAGE
     FA-->>AG: afișează mesajul nou
+    FA->>MS: POST /api/conversations/{id}/read (REST)
+    MS-->>CB: MessagesReadEvent (după commit)
+    CB->>WS: /topic/conversations/{id} {type: MESSAGES_READ}
+    WS-->>FC: MESSAGE (mesajul devine „citit”)
+
+    Note over WS,FC: La eroare (400, 403, 404, 409): doar expeditorul primește<br/>{status, title, detail} pe /user/queue/errors
 ```
 
 ## 8. Secvență — preluarea unei conversații de către agent

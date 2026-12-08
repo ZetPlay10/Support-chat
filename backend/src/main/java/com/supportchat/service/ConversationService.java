@@ -3,11 +3,13 @@ package com.supportchat.service;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.supportchat.dto.ConversationDto;
+import com.supportchat.event.ConversationChangedEvent;
 import com.supportchat.exception.ConflictException;
 import com.supportchat.exception.ForbiddenException;
 import com.supportchat.exception.NotFoundException;
@@ -21,16 +23,20 @@ import com.supportchat.security.UserPrincipal;
 // Rolul e verificat a doua oara aici (@PreAuthorize), indiferent daca apelul vine din REST sau WebSocket;
 // apartenenta la conversatie o verifica checkAccess, pentru ca depinde de datele din baza
 // Service-urile intorc DTO-uri: cu open-in-view=false, entitatile LAZY nu mai pot fi citite in controller
+// Fiecare schimbare publica un ConversationChangedEvent; ChatBroadcaster il trimite pe WebSocket dupa commit
 @Service
 @Transactional(readOnly = true)
 public class ConversationService {
 
 	private final ConversationRepository conversations;
 	private final UserRepository users;
+	private final ApplicationEventPublisher events;
 
-	public ConversationService(ConversationRepository conversations, UserRepository users) {
+	public ConversationService(ConversationRepository conversations, UserRepository users,
+			ApplicationEventPublisher events) {
 		this.conversations = conversations;
 		this.users = users;
+		this.events = events;
 	}
 
 	@Transactional
@@ -38,7 +44,7 @@ public class ConversationService {
 	public ConversationDto create(UserPrincipal user, String subject) {
 		// getReferenceById nu face SELECT: avem nevoie doar de cheia straina
 		Conversation c = new Conversation(subject.trim(), users.getReferenceById(user.getId()));
-		return ConversationDto.from(conversations.save(c));
+		return changed(conversations.save(c));
 	}
 
 	// Clientul isi vede conversatiile deschise, agentul pe cele preluate, adminul pe toate
@@ -77,7 +83,7 @@ public class ConversationService {
 		if (conversations.assignIfWaiting(id, users.getReferenceById(agent.getId())) == 0) {
 			throw new ConflictException("Conversatia " + id + " a fost deja preluata sau inchisa");
 		}
-		return ConversationDto.from(find(id));
+		return changed(find(id));
 	}
 
 	@Transactional
@@ -91,7 +97,13 @@ public class ConversationService {
 		// Entitatea e "managed": modificarile se scriu la commit (dirty checking), fara save()
 		c.setStatus(ConversationStatus.CLOSED);
 		c.setClosedAt(Instant.now());
-		return ConversationDto.from(c);
+		return changed(c);
+	}
+
+	private ConversationDto changed(Conversation c) {
+		ConversationDto dto = ConversationDto.from(c);
+		events.publishEvent(new ConversationChangedEvent(dto));
+		return dto;
 	}
 
 	Conversation find(Long id) {

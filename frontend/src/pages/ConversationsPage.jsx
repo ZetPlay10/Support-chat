@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage, fieldErrors } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { ConversationList } from '../components/ConversationList'
+import { newestFirst, upsertConversation } from '../conversations'
+import { useRealtime, useSubscription } from '../realtime/RealtimeContext'
 
 const TITLE = { USER: 'Conversatiile mele', AGENT: 'Conversatii preluate', ADMIN: 'Toate conversatiile' }
 
@@ -9,20 +11,30 @@ export function ConversationsPage() {
   const { user } = useAuth()
   const [conversations, setConversations] = useState(null)
   const [error, setError] = useState(null)
+  const { connected } = useRealtime()
 
+  // Reincarcam si la (re)conectare: evenimentele pierdute cat timp conexiunea a fost cazuta
   useEffect(() => {
     api
       .get('/conversations')
       .then((res) => setConversations(res.data))
       .catch((err) => setError(errorMessage(err)))
-  }, [])
+  }, [connected])
+
+  // Clientul si agentul primesc doar conversatiile lor; adminul vede toate schimbarile pe /topic/queue
+  useSubscription(user.role === 'ADMIN' ? '/topic/queue' : '/user/queue/conversations', (event) => {
+    if (event.type !== 'CONVERSATION_CHANGED') return
+    setConversations((list) => list && upsertConversation(list, event.payload).sort(newestFirst))
+  })
 
   return (
     <section className="card">
       <h1>{TITLE[user.role]}</h1>
       {/* doar clientii deschid conversatii (POST /api/conversations -> 403 pentru ceilalti) */}
       {user.role === 'USER' && (
-        <NewConversationForm onCreated={(c) => setConversations((list) => [c, ...(list ?? [])])} />
+        <NewConversationForm
+          onCreated={(c) => setConversations((list) => upsertConversation(list ?? [], c).sort(newestFirst))}
+        />
       )}
       {error && <p className="alert" role="alert">{error}</p>}
       {conversations === null && !error && <p className="muted">Se incarca...</p>}

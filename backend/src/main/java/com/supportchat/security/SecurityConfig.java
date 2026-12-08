@@ -47,6 +47,8 @@ public class SecurityConfig {
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> {
 					auth.requestMatchers("/error").permitAll();
+					// handshake-ul WebSocket: token-ul se verifica la CONNECT (StompAuthChannelInterceptor)
+					auth.requestMatchers("/ws").permitAll();
 					if (apiDocsEnabled) { // endpoint-urile documentate raman protejate
 						auth.requestMatchers(API_DOCS_PATHS).permitAll();
 					}
