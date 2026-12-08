@@ -1,10 +1,12 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { useRealtime } from '../realtime/RealtimeContext'
 
 const ROLE_LABEL = { USER: 'Client', AGENT: 'Agent', ADMIN: 'Admin' }
 
 export function Layout() {
   const { user, logout } = useAuth()
+  const { connected } = useRealtime()
   const navigate = useNavigate()
 
   function handleLogout() {
@@ -25,6 +27,11 @@ export function Layout() {
         <div className="account">
           {user ? (
             <>
+              {/* bulina: verde = conectat in timp real, gri = (re)conectare in curs */}
+              <span className={`conn ${connected ? 'conn-on' : 'conn-off'}`} role="status"
+                title={connected ? 'Conectat in timp real' : 'Se conecteaza...'}>
+                <span className="sr-only">{connected ? 'Conectat in timp real' : 'Se conecteaza'}</span>
+              </span>
               <span>
                 {user.displayName} <span className="badge">{ROLE_LABEL[user.role]}</span>
               </span>

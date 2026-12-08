@@ -1,7 +1,7 @@
-const STATUS_LABEL = { WAITING: 'In asteptare', ACTIVE: 'Activa', CLOSED: 'Inchisa' }
+import { Link } from 'react-router-dom'
+import { formatDate } from '../conversations'
 
-const formatDate = (iso) =>
-  new Date(iso).toLocaleString('ro-RO', { dateStyle: 'short', timeStyle: 'short' })
+const STATUS_LABEL = { WAITING: 'In asteptare', ACTIVE: 'Activa', CLOSED: 'Inchisa' }
 
 // action(conversation) -> buton optional afisat pe fiecare rand
 export function ConversationList({ conversations, empty, action }) {
@@ -11,7 +11,7 @@ export function ConversationList({ conversations, empty, action }) {
       {conversations.map((c) => (
         <li key={c.id} className="row">
           <div>
-            <strong>{c.subject}</strong>
+            <Link to={`/conversatii/${c.id}`}><strong>{c.subject}</strong></Link>
             <div className="muted small">
               #{c.id} · {c.client.displayName} · {formatDate(c.createdAt)}
               {c.agent && <> · agent: {c.agent.displayName}</>}
