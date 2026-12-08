@@ -20,8 +20,12 @@ import com.supportchat.security.TokenService;
 import com.supportchat.security.UserPrincipal;
 import com.supportchat.service.AuthService;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
+@Tag(name = "Autentificare", description = "Inregistrare, login (JWT) si utilizatorul curent")
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -37,6 +41,8 @@ public class AuthController {
 	}
 
 	// POST /api/auth/register  {username, email, password, displayName}
+	@Operation(summary = "Inregistreaza un utilizator nou (rol USER)")
+	@SecurityRequirements // public, fara token
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	public UserDto register(@Valid @RequestBody RegisterRequest request) {
@@ -44,6 +50,8 @@ public class AuthController {
 	}
 
 	// POST /api/auth/login  {username, password}  ->  {accessToken, tokenType, expiresIn, user}
+	@Operation(summary = "Login: intoarce token-ul JWT si utilizatorul")
+	@SecurityRequirements // public, fara token
 	@PostMapping("/login")
 	public TokenResponse login(@Valid @RequestBody LoginRequest request) {
 		// DbUserDetailsService incarca utilizatorul, BCrypt compara parola
@@ -54,6 +62,7 @@ public class AuthController {
 	}
 
 	// GET /api/auth/me — utilizatorul curent (React il foloseste ca sa verifice login-ul)
+	@Operation(summary = "Utilizatorul autentificat curent")
 	@GetMapping("/me")
 	public UserDto me(@AuthenticationPrincipal UserPrincipal user) {
 		return auth.me(user.getId());

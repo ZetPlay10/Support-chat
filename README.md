@@ -17,10 +17,11 @@ docker-compose.yml  PostgreSQL
 ## Pornire
 ```bash
 docker compose up -d          # baza de date
-cd backend && ./mvnw spring-boot:run
+cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev   # dev = cu Swagger UI
 cd frontend && npm run dev     # http://localhost:5173
 ```
 
 ## Documentație
+Cu profilul `dev`, API-ul e documentat în Swagger UI la http://localhost:8080/swagger-ui.html.
 Diagramele (arhitectură, cazuri de utilizare, ER, clase, stări, secvențe) sunt în
 [docs/diagrame.md](docs/diagrame.md), iar exportul PNG în [docs/img/](docs/img/).

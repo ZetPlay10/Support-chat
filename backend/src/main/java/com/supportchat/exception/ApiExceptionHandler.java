@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -19,21 +20,25 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 // {"type", "title", "status", "detail", "instance"} cu Content-Type: application/problem+json.
 // Erorile 401/403 din filtrele de securitate le scrie ProblemDetailSecurityHandler.
 // Nu prindem aici AccessDeniedException: o lasam sa ajunga la filtrele Spring Security.
+// @ResponseStatus pe handlere: springdoc adauga astfel erorile in specificatia OpenAPI.
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(NotFoundException.class)
+	@ResponseStatus(HttpStatus.NOT_FOUND)
 	public ProblemDetail notFound(NotFoundException ex) {
 		return problem(HttpStatus.NOT_FOUND, "Resursa inexistenta", ex.getMessage());
 	}
 
 	@ExceptionHandler(ConflictException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
 	public ProblemDetail conflict(ConflictException ex) {
 		return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
 	}
 
 	// 403 din regulile de business (ex.: nu faceti parte din conversatie)
 	@ExceptionHandler(ForbiddenException.class)
+	@ResponseStatus(HttpStatus.FORBIDDEN)
 	public ProblemDetail forbidden(ForbiddenException ex) {
 		return problem(HttpStatus.FORBIDDEN, "Acces interzis", ex.getMessage());
 	}
@@ -41,6 +46,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 	// POST /api/auth/login cu username inexistent sau parola gresita: acelasi mesaj in ambele cazuri,
 	// ca sa nu se poata afla ce conturi exista
 	@ExceptionHandler(AuthenticationException.class)
+	@ResponseStatus(HttpStatus.UNAUTHORIZED)
 	public ProblemDetail authenticationFailed(AuthenticationException ex) {
 		return problem(HttpStatus.UNAUTHORIZED, "Autentificare esuata", "Username sau parola gresita");
 	}
