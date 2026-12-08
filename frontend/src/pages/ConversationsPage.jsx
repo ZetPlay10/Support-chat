@@ -17,12 +17,15 @@ export function ConversationsPage() {
   useEffect(() => {
     api
       .get('/conversations')
-      .then((res) => setConversations(res.data))
+      .then((res) => {
+        setConversations(res.data)
+        setError(null)
+      })
       .catch((err) => setError(errorMessage(err)))
   }, [connected])
 
-  // Clientul si agentul primesc doar conversatiile lor; adminul vede toate schimbarile pe /topic/queue
-  useSubscription(user.role === 'ADMIN' ? '/topic/queue' : '/user/queue/conversations', (event) => {
+  // Fiecare primeste pe lista lui: clientul si agentul conversatiile lor, adminul toate schimbarile
+  useSubscription('/user/queue/conversations', (event) => {
     if (event.type !== 'CONVERSATION_CHANGED') return
     setConversations((list) => list && upsertConversation(list, event.payload).sort(newestFirst))
   })

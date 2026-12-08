@@ -70,9 +70,13 @@ public class MessageService {
 		if (!c.hasParticipant(user.getId())) {
 			throw new ForbiddenException("Nu faceti parte din conversatia " + conversationId);
 		}
-		int marked = messages.markAsRead(conversationId, user.getId());
+		Long upToId = messages.lastUnreadId(conversationId, user.getId());
+		if (upToId == null) {
+			return 0;
+		}
+		int marked = messages.markAsRead(conversationId, user.getId(), upToId);
 		if (marked > 0) {
-			events.publishEvent(new MessagesReadEvent(conversationId, user.getId(), marked));
+			events.publishEvent(new MessagesReadEvent(conversationId, user.getId(), upToId));
 		}
 		return marked;
 	}

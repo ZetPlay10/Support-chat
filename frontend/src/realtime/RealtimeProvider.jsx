@@ -40,7 +40,16 @@ export function RealtimeProvider({ children }) {
       onWebSocketClose: () => {
         if (active) setConnected(false)
       },
-      onStompError: (frame) => console.warn('STOMP:', frame.headers.message),
+      // Token respins de server (ex.: cheia s-a schimbat, a expirat): nu mai reincercam la nesfarsit,
+      // ci facem logout, ca la un 401 pe REST
+      onStompError: (frame) => {
+        const message = frame.headers.message ?? ''
+        console.warn('STOMP:', message)
+        if (active && message.startsWith('Neautentificat')) {
+          stomp.deactivate()
+          window.dispatchEvent(new Event('auth:expired'))
+        }
+      },
     })
     stomp.activate()
     return () => {

@@ -78,12 +78,19 @@ Rolul este copiat în token la login, deci o schimbare de rol se aplică după u
 
 Cum funcționează (`StompAuthChannelInterceptor`, pe canalul de intrare):
 
-- **`CONNECT`**: token-ul vine în header-ul STOMP `Authorization: Bearer <jwt>` și e verificat cu același
-  `JwtDecoder` și `JwtUserPrincipalConverter` ca la REST (semnătură, `exp`, `iss`, `uid`, `role`).
-  Fără token valid, serverul răspunde cu un frame `ERROR` și închide conexiunea.
+- **`CONNECT`** (sau `STOMP`): token-ul vine în header-ul STOMP `Authorization: Bearer <jwt>` și e verificat
+  cu același `JwtDecoder` și `JwtUserPrincipalConverter` ca la REST (semnătură, `exp`, `iss`, `uid`, `role`).
+  Fără token valid, serverul răspunde cu un frame `ERROR` (`Neautentificat: ...`) și închide conexiunea;
+  frontend-ul face atunci logout, în loc să se reconecteze la nesfârșit.
+- **Expirarea token-ului**: la fiecare frame se verifică `exp` din token-ul sesiunii. După expirare,
+  sesiunea primește `ERROR` și e închisă, la fel cum REST răspunde cu 401.
 - **`SUBSCRIBE`**: `/topic/conversations/{id}` folosește aceleași reguli ca `GET /api/conversations/{id}`
   (chiar `ConversationService.get`). O abonare nepermisă e ignorată (WARN în log), iar conexiunea rămâne
   deschisă: celelalte abonări ale paginii continuă să funcționeze.
+- **După o schimbare a conversației** (preluare, închidere): `ChatBroadcaster` reverifică abonații
+  `/topic/conversations/{id}` cu aceeași regulă (`ConversationService.canView`) și scoate din broker
+  abonările celor care nu mai au acces (ex.: un agent care privea conversația din coadă, preluată apoi
+  de alt agent), chiar dacă browserul lor nu se dezabonează.
 - **`SEND`**: permis doar către `/app/**`. Altfel un client ar putea publica direct în `/topic/...`,
   pe lângă verificările din service.
 - **Fiecare frame procesat**: utilizatorul sesiunii e pus în `SecurityContextHolder`, deci `@PreAuthorize`
@@ -91,15 +98,13 @@ Cum funcționează (`StompAuthChannelInterceptor`, pe canalul de intrare):
 - **Erorile** de la `SEND` (400, 403, 404, 409) ajung doar la sesiunea care a trimis, pe
   `/user/queue/errors`, ca `{status, title, detail}`, cu aceleași titluri ca la REST.
 
-Limitări cunoscute:
+Ce primește fiecare pe destinațiile comune:
 
-- Token-ul e verificat doar la `CONNECT`. Frontend-ul închide conexiunea la delogare și la expirarea
-  token-ului, dar un client modificat ar putea ține deschisă o conexiune după expirare.
-- Accesul la o conversație se verifică la `SUBSCRIBE`. Un agent care privește o conversație din coadă și
-  o pierde (o preia alt agent) ar mai primi mesajele ei până se dezabonează. Frontend-ul se dezabonează
-  imediat ce află că a preluat-o altcineva.
-- Pe `/topic/queue` agenții și adminul primesc toate schimbările de stare ale conversațiilor (subiect,
-  participanți), nu doar cele din coadă.
+- **`/topic/queue`** (agenți și admin): detaliile complete doar pentru conversațiile în așteptare, pe care
+  agenții le văd oricum prin REST. După preluare sau închidere, doar `{id, status}`: conversația iese din
+  coadă, fără subiect sau participanți.
+- **`/user/queue/conversations`**: clientul și agentul primesc schimbările conversațiilor lor, iar adminii
+  conectați pe ale tuturor (adminul vede toate conversațiile și prin REST).
 
 ## Unde se face fiecare verificare
 

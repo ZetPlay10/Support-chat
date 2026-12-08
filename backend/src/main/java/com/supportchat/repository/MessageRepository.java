@@ -19,9 +19,16 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 	// mesajele necitite primite de un utilizator intr-o conversatie
 	long countByConversationIdAndSenderIdNotAndReadFalse(Long conversationId, Long userId);
 
-	// marcheaza ca citite mesajele primite de un utilizator (un singur UPDATE)
-	@Modifying
-	@Query("update Message m set m.read = true " +
+	// cel mai nou mesaj necitit primit de un utilizator (null daca nu are)
+	@Query("select max(m.id) from Message m " +
 			"where m.conversation.id = :conversationId and m.sender.id <> :userId and m.read = false")
-	int markAsRead(@Param("conversationId") Long conversationId, @Param("userId") Long userId);
+	Long lastUnreadId(@Param("conversationId") Long conversationId, @Param("userId") Long userId);
+
+	// marcheaza ca citite mesajele primite pana la upToId inclusiv (un singur UPDATE);
+	// limita conteaza: un mesaj salvat intre timp ramane necitit, iar browserele afla exact pana unde
+	@Modifying
+	@Query("update Message m set m.read = true where m.conversation.id = :conversationId " +
+			"and m.sender.id <> :userId and m.read = false and m.id <= :upToId")
+	int markAsRead(@Param("conversationId") Long conversationId, @Param("userId") Long userId,
+			@Param("upToId") Long upToId);
 }

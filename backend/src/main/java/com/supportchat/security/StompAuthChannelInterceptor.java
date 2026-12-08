@@ -1,6 +1,7 @@
 package com.supportchat.security;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,6 +23,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Component;
@@ -33,7 +35,8 @@ import com.supportchat.service.ConversationService;
 
 // Securitatea pe WebSocket, pe canalul de intrare (frame-urile trimise de browser):
 //   CONNECT   -> token-ul din header-ul STOMP "Authorization: Bearer <jwt>", validat ca la REST;
-//                fara token valid trimitem un frame ERROR, dupa care Spring inchide conexiunea
+//                fara token valid trimitem un frame ERROR, dupa care Spring inchide conexiunea;
+//                la fel, mai tarziu, daca token-ul sesiunii expira (verificat la fiecare frame)
 //   SUBSCRIBE -> fiecare destinatie are regula ei; o abonare nepermisa e ignorata (return null),
 //                conexiunea ramane deschisa
 //   SEND      -> doar catre /app/** (altfel oricine ar putea publica direct in /topic/...)
@@ -43,7 +46,10 @@ import com.supportchat.service.ConversationService;
 public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
 
 	private static final Logger log = LoggerFactory.getLogger(StompAuthChannelInterceptor.class);
-	private static final Pattern CONVERSATION_TOPIC = Pattern.compile("^/topic/conversations/(\\d+)$");
+	// cel mult 18 cifre: intra mereu intr-un Long
+	private static final Pattern CONVERSATION_TOPIC = Pattern.compile("^/topic/conversations/(\\d{1,18})$");
+	// prefixul mesajului din frame-ul ERROR; frontend-ul face logout cand il vede
+	static final String UNAUTHENTICATED = "Neautentificat: ";
 	private static final String BEARER = "Bearer ";
 
 	private final JwtDecoder jwtDecoder;
@@ -66,13 +72,14 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
 			return message; // heartbeat
 		}
 		StompCommand command = accessor.getCommand();
-		if (command == StompCommand.CONNECT) {
+		// STOMP e numele din STOMP 1.2 pentru CONNECT; Spring le trateaza la fel
+		if (command == StompCommand.CONNECT || command == StompCommand.STOMP) {
 			try {
 				// utilizatorul pus aici ramane pe sesiune pentru toate frame-urile urmatoare
 				accessor.setUser(authenticate(accessor.getFirstNativeHeader("Authorization")));
 				return message;
 			} catch (BadCredentialsException ex) {
-				rejectConnect(accessor.getSessionId(), ex.getMessage());
+				reject(accessor.getSessionId(), ex.getMessage());
 				return null;
 			}
 		}
@@ -82,6 +89,11 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
 		Authentication auth = authentication(accessor.getUser());
 		if (auth == null) {
 			log.warn("{} fara CONNECT autentificat, ignorat", command);
+			return null;
+		}
+		// la REST un token expirat da 401; pe WebSocket inchidem sesiunea pornita cu el
+		if (isExpired(auth)) {
+			reject(accessor.getSessionId(), "token expirat");
 			return null;
 		}
 		String destination = accessor.getDestination();
@@ -98,22 +110,22 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
 
 	private Authentication authenticate(String header) {
 		if (header == null || !header.startsWith(BEARER)) {
-			throw new BadCredentialsException("Lipseste header-ul Authorization: Bearer <token>");
+			throw new BadCredentialsException("lipseste header-ul Authorization: Bearer <token>");
 		}
 		try {
 			// aceeasi verificare ca la REST: semnatura, "exp", "iss", apoi uid + role
 			return converter.convert(jwtDecoder.decode(header.substring(BEARER.length())));
 		} catch (JwtException ex) {
-			throw new BadCredentialsException("Token invalid sau expirat", ex);
+			throw new BadCredentialsException("token invalid sau expirat", ex);
 		}
 	}
 
 	// O exceptie aruncata aici ar fi doar scrisa in log (cu setPreserveReceiveOrder), fara raspuns
 	// pentru client; de aceea trimitem noi frame-ul ERROR. Dupa un ERROR, Spring inchide conexiunea.
-	private void rejectConnect(String sessionId, String reason) {
-		log.warn("CONNECT refuzat (sesiunea {}): {}", sessionId, reason);
+	private void reject(String sessionId, String reason) {
+		log.warn("Sesiune WebSocket refuzata ({}): {}", sessionId, reason);
 		StompHeaderAccessor error = StompHeaderAccessor.create(StompCommand.ERROR);
-		error.setMessage(reason);
+		error.setMessage(UNAUTHENTICATED + reason);
 		error.setSessionId(sessionId);
 		clientOutbound.send(MessageBuilder.createMessage(new byte[0], error.getMessageHeaders()));
 	}
@@ -167,6 +179,12 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
 	public void afterMessageHandled(Message<?> message, MessageChannel channel, MessageHandler handler,
 			Exception ex) {
 		SecurityContextHolder.clearContext();
+	}
+
+	// Credentialele sesiunii sunt chiar JWT-ul de la CONNECT (JwtUserPrincipalConverter)
+	private static boolean isExpired(Authentication auth) {
+		return auth.getCredentials() instanceof Jwt jwt && jwt.getExpiresAt() != null
+				&& Instant.now().isAfter(jwt.getExpiresAt());
 	}
 
 	private static Authentication authentication(Principal principal) {

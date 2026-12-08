@@ -67,13 +67,20 @@ public class ConversationService {
 
 	@PreAuthorize("isAuthenticated()")
 	public ConversationDto get(Long id, UserPrincipal user) {
-		Conversation c = find(id);
-		// agentii pot vedea si conversatiile din coada, inainte sa le preia
-		boolean inQueue = user.getRole() == Role.AGENT && c.getStatus() == ConversationStatus.WAITING;
-		if (!inQueue) {
-			checkAccess(c, user);
+		ConversationDto c = ConversationDto.from(find(id));
+		if (!canView(c, user)) {
+			throw new ForbiddenException("Nu faceti parte din conversatia " + id);
 		}
-		return ConversationDto.from(c);
+		return c;
+	}
+
+	// Cine poate vedea o conversatie (GET, abonarea pe WebSocket si pastrarea abonarii dupa o schimbare):
+	// adminul, participantii si agentii, cat timp conversatia asteapta in coada
+	public static boolean canView(ConversationDto c, UserPrincipal user) {
+		boolean participant = c.client().id().equals(user.getId())
+				|| (c.agent() != null && c.agent().id().equals(user.getId()));
+		boolean inQueue = user.getRole() == Role.AGENT && c.status() == ConversationStatus.WAITING;
+		return user.getRole() == Role.ADMIN || participant || inQueue;
 	}
 
 	@Transactional

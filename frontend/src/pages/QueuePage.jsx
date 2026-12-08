@@ -18,11 +18,15 @@ export function QueuePage() {
   useEffect(() => {
     api
       .get('/conversations/queue')
-      .then((res) => setQueue(res.data))
+      .then((res) => {
+        setQueue(res.data)
+        setError(null)
+      })
       .catch((err) => setError(errorMessage(err)))
   }, [connected])
 
   // Conversatie noua -> intra in coada; preluata sau inchisa -> iese din coada
+  // (pentru cele iesite serverul trimite doar {id, status}, fara detalii)
   useSubscription('/topic/queue', (event) => {
     if (event.type !== 'CONVERSATION_CHANGED') return
     const c = event.payload

@@ -23,6 +23,7 @@ function ConversationPage({ id }) {
   const [error, setError] = useState(null)
   const [text, setText] = useState('')
   const endRef = useRef(null)
+  const pendingRef = useRef(null) // ultimul text trimis, pana confirma serverul (ecou sau eroare)
 
   // Istoricul vine prin REST. Il reincarcam si la (re)conectare, ca sa prindem mesajele
   // trimise cat timp conexiunea a fost cazuta; mergeMessages elimina dublurile.
@@ -34,6 +35,7 @@ function ConversationPage({ id }) {
         setConversation(c.data)
         setMessages((current) => mergeMessages(current, m.data))
         setAllowed(true)
+        setLoadError(null) // ex.: eroarea de retea de cat timp serverul a fost oprit
       })
       .catch((err) => {
         if (cancelled) return
@@ -48,10 +50,14 @@ function ConversationPage({ id }) {
   // Abonarea abia dupa ce REST a confirmat accesul (serverul verifica oricum si el la SUBSCRIBE)
   useSubscription(allowed ? `/topic/conversations/${id}` : null, (event) => {
     if (event.type === 'MESSAGE_SENT') {
+      if (event.payload.senderId === user.id) pendingRef.current = null
       setMessages((current) => mergeMessages(current, [event.payload]))
     } else if (event.type === 'MESSAGES_READ') {
-      const { readerId } = event.payload
-      setMessages((current) => current.map((m) => (m.senderId !== readerId && !m.read ? { ...m, read: true } : m)))
+      // doar pana la mesajul marcat de server; cele venite intre timp raman necitite
+      const { readerId, upToMessageId } = event.payload
+      setMessages((current) =>
+        current.map((m) => (m.senderId !== readerId && !m.read && m.id <= upToMessageId ? { ...m, read: true } : m)),
+      )
     } else if (event.type === 'CONVERSATION_CHANGED') {
       const changed = event.payload
       // alt agent a preluat conversatia pe care o priveam din coada: nu mai avem acces la ea
@@ -64,19 +70,27 @@ function ConversationPage({ id }) {
     }
   })
 
-  // Erorile trimiterii pe WebSocket (403, 404, 409, 400) vin doar catre noi
-  useSubscription('/user/queue/errors', (problem) => setError(problem.detail ?? problem.title))
+  // Erorile trimiterii pe WebSocket (403, 404, 409, 400) vin doar catre noi.
+  // Punem textul inapoi in casuta, ca utilizatorul sa nu piarda ce a scris.
+  useSubscription('/user/queue/errors', (problem) => {
+    setError(problem.detail ?? problem.title)
+    const pending = pendingRef.current
+    pendingRef.current = null
+    if (pending) setText((current) => current || pending)
+  })
 
   const isParticipant =
     conversation !== null && (conversation.client.id === user.id || conversation.agent?.id === user.id)
   const canWrite = isParticipant && conversation.status !== 'CLOSED'
 
-  // Cat timp pagina e deschisa, mesajele primite sunt marcate ca citite (adminul doar priveste)
-  const unreadFromOthers = messages.some((m) => m.senderId !== user.id && !m.read)
+  // Cat timp pagina e deschisa, mesajele primite sunt marcate ca citite (adminul doar priveste).
+  // Depinde de ultimul mesaj necitit: unul nou, venit cat timp cererea precedenta era pe drum,
+  // declanseaza o cerere noua.
+  const lastUnreadId = messages.reduce((max, m) => (m.senderId !== user.id && !m.read ? Math.max(max, m.id) : max), 0)
   useEffect(() => {
-    if (!isParticipant || !unreadFromOthers) return
+    if (!isParticipant || !lastUnreadId) return
     api.post(`/conversations/${id}/read`).catch(() => {})
-  }, [id, isParticipant, unreadFromOthers])
+  }, [id, isParticipant, lastUnreadId])
 
   // Derulam la ultimul mesaj cand apare unul nou
   useEffect(() => {
@@ -95,6 +109,7 @@ function ConversationPage({ id }) {
       body: JSON.stringify({ content }),
       headers: { 'content-type': 'application/json' },
     })
+    pendingRef.current = content
     setText('')
     setError(null)
   }, [client, connected, id, text])

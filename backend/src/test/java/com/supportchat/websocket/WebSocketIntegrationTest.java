@@ -33,9 +33,17 @@ import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
+
+import com.supportchat.model.Role;
+import com.supportchat.model.User;
+import com.supportchat.repository.UserRepository;
+import com.supportchat.security.TokenService;
+import com.supportchat.security.UserPrincipal;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -54,6 +62,15 @@ class WebSocketIntegrationTest {
 
 	@Autowired
 	JsonMapper json;
+
+	@Autowired
+	UserRepository userRepository;
+
+	@Autowired
+	PasswordEncoder passwordEncoder;
+
+	@Autowired
+	JwtEncoder jwtEncoder;
 
 	final HttpClient http = HttpClient.newHttpClient();
 	WebSocketStompClient stomp;
@@ -104,6 +121,13 @@ class WebSocketIntegrationTest {
 		}
 		JsonNode history = rest("GET", "/api/conversations/" + id + "/messages", agent.token(), null).body;
 		assertThat(history.findValuesAsString("content")).containsExactly("Salut, am o problema");
+
+		// agentul citeste: clientul afla pana la ce mesaj (inclusiv)
+		Long messageId = history.get(0).get("id").asLong();
+		assertThat(rest("POST", "/api/conversations/" + id + "/read", agent.token(), null).status).isEqualTo(200);
+		Map<String, Object> read = clientTopic.next(e -> "MESSAGES_READ".equals(e.get("type")));
+		assertThat(number(payload(read).get("readerId"))).isEqualTo(agent.id());
+		assertThat(number(payload(read).get("upToMessageId"))).isEqualTo(messageId);
 	}
 
 	@Test
@@ -159,6 +183,78 @@ class WebSocketIntegrationTest {
 				&& number(payload(e).get("id")).equals(id));
 		assertThat(payload(event).get("status")).isEqualTo("WAITING");
 		clientQueue.assertNothing();
+	}
+
+	@Test
+	void agentulCarePierdeConversatiaNuMaiPrimesteMesajele() throws Exception {
+		Account client = registerClient();
+		Account agent = login("agent", "agent123");
+		Account otherAgent = createAgent();
+		Long id = openConversation(client, "Preluata de altcineva");
+
+		// celalalt agent priveste conversatia cat e in coada (permis), apoi o preia agentul
+		Peer other = connect(otherAgent);
+		Inbox otherTopic = other.subscribe(topic(id));
+		other.sync();
+		assign(agent, id);
+		otherTopic.next(e -> "CONVERSATION_CHANGED".equals(e.get("type")));
+
+		Peer c = connect(client);
+		Inbox clientTopic = c.subscribe(topic(id));
+		c.sync();
+		c.send(id, "Doar pentru agentul meu");
+
+		clientTopic.next(e -> "MESSAGE_SENT".equals(e.get("type")));
+		// serverul a scos abonarea, desi clientul de test nu s-a dezabonat
+		otherTopic.assertNothing();
+	}
+
+	@Test
+	void coadaNuArataDetaliiDupaPreluare() throws Exception {
+		Account client = registerClient();
+		Account agent = login("agent", "agent123");
+		Long id = openConversation(client, "Subiect privat");
+
+		Peer a = connect(agent);
+		Inbox queue = a.subscribe("/topic/queue");
+		a.sync();
+		assign(agent, id);
+
+		Map<String, Object> event = queue.next(e -> number(payload(e).get("id")).equals(id));
+		assertThat(payload(event)).containsOnlyKeys("id", "status").containsEntry("status", "ACTIVE");
+	}
+
+	@Test
+	void adminulPrimesteSchimbarilePeListaLui() throws Exception {
+		Account client = registerClient();
+		Peer admin = connect(login("admin", "admin123"));
+		Inbox list = admin.subscribe("/user/queue/conversations");
+		admin.sync();
+
+		Long id = openConversation(client, "Vazuta de admin");
+
+		Map<String, Object> event = list.next(e -> number(payload(e).get("id")).equals(id));
+		assertThat(payload(event).get("subject")).isEqualTo("Vazuta de admin");
+	}
+
+	@Test
+	void sesiuneaSeInchideCandExpiraTokenul() throws Exception {
+		Account client = registerClient();
+		Long id = openConversation(client, "Token scurt");
+		// acelasi token ca la login, dar valabil o secunda
+		String shortToken = new TokenService(jwtEncoder, Duration.ofSeconds(1))
+				.generate(new UserPrincipal(client.id(), client.username(), null, Role.USER));
+
+		Peer c = connect("Bearer " + shortToken);
+		Thread.sleep(1500);
+		c.send(id, "Prea tarziu");
+
+		long deadline = System.nanoTime() + WAIT.toNanos();
+		while (c.session.isConnected() && System.nanoTime() < deadline) {
+			Thread.sleep(50);
+		}
+		assertThat(c.session.isConnected()).as("conexiune inchisa dupa expirare").isFalse();
+		assertThat(rest("GET", "/api/conversations/" + id + "/messages", client.token(), null).body.size()).isZero();
 	}
 
 	@Test
@@ -321,6 +417,14 @@ class WebSocketIntegrationTest {
 				"username", username, "email", username + "@example.com",
 				"password", "parola1234", "displayName", "Client " + username)));
 		assertThat(r.status).isEqualTo(201);
+		return login(username, "parola1234");
+	}
+
+	// Agentii nu se pot inregistra prin API; in productie ii creeaza un admin
+	Account createAgent() throws Exception {
+		String username = "ws_agent_" + UUID.randomUUID().toString().substring(0, 8);
+		userRepository.save(new User(username, username + "@example.com", passwordEncoder.encode("parola1234"),
+				"Agent " + username, Role.AGENT));
 		return login(username, "parola1234");
 	}
 
