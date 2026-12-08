@@ -48,7 +48,7 @@ Rolul este copiat în token la login, deci o schimbare de rol se aplică după u
 |---|:-:|:-:|:-:|:-:|
 | `POST /api/auth/register` | ✅ | ✅ | ✅ | ✅ |
 | `POST /api/auth/login` | ✅ | ✅ | ✅ | ✅ |
-| `GET /v3/api-docs`, `/v3/api-docs.yaml`, `/swagger-ui.html` *(doar profilul `dev`)* | ✅ | ✅ | ✅ | ✅ |
+| `GET /v3/api-docs`, `/v3/api-docs/**`, `/v3/api-docs.yaml`, `/swagger-ui.html`, `/swagger-ui/**` *(doar profilul `dev`)* | ✅ | ✅ | ✅ | ✅ |
 | `GET /api/auth/me` | ❌ 401 | ✅ | ✅ | ✅ |
 | `POST /api/conversations` (deschide conversație) | ❌ 401 | ✅ | ❌ 403 | ❌ 403 |
 | `GET /api/conversations` (conversațiile mele) | ❌ 401 | 🔸 deschise de el | 🔸 preluate de el | ✅ toate |

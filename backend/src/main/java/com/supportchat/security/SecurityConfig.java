@@ -32,13 +32,14 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableMethodSecurity // activeaza @PreAuthorize pe service-uri
 public class SecurityConfig {
 
-	// Documentatia OpenAPI / Swagger UI; publica doar cand springdoc e pornit (profilul "dev")
+	// Documentatia OpenAPI / Swagger UI (caile implicite springdoc); publica doar cand springdoc
+	// e pornit (profilul "dev"). Swagger UI nu merge fara /v3/api-docs, deci conteaza doar acesta.
 	static final String[] API_DOCS_PATHS = {
 			"/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html" };
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, ProblemDetailSecurityHandler errors,
-			@Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled) throws Exception {
+			@Value("${springdoc.api-docs.enabled:true}") boolean apiDocsEnabled) throws Exception {
 		http
 				// API stateless: fara sesiune si fara cookie-uri, deci CSRF nu se aplica
 				// (token-ul pleaca explicit in header-ul Authorization, nu automat de la browser)
