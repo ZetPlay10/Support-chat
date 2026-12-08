@@ -32,21 +32,29 @@ import tools.jackson.databind.json.JsonMapper;
 @EnableMethodSecurity // activeaza @PreAuthorize pe service-uri
 public class SecurityConfig {
 
+	// Documentatia OpenAPI / Swagger UI; publica doar cand springdoc e pornit (profilul "dev")
+	static final String[] API_DOCS_PATHS = {
+			"/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html" };
+
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, ProblemDetailSecurityHandler errors)
-			throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, ProblemDetailSecurityHandler errors,
+			@Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled) throws Exception {
 		http
 				// API stateless: fara sesiune si fara cookie-uri, deci CSRF nu se aplica
 				// (token-ul pleaca explicit in header-ul Authorization, nu automat de la browser)
 				.csrf(csrf -> csrf.disable())
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				.authorizeHttpRequests(auth -> auth
-						.requestMatchers("/error").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/conversations").hasRole("USER")
-						.requestMatchers("/api/conversations/queue").hasAnyRole("AGENT", "ADMIN")
-						.requestMatchers("/api/conversations/*/assign").hasRole("AGENT")
-						.anyRequest().authenticated())
+				.authorizeHttpRequests(auth -> {
+					auth.requestMatchers("/error").permitAll();
+					if (apiDocsEnabled) { // endpoint-urile documentate raman protejate
+						auth.requestMatchers(API_DOCS_PATHS).permitAll();
+					}
+					auth.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+							.requestMatchers(HttpMethod.POST, "/api/conversations").hasRole("USER")
+							.requestMatchers("/api/conversations/queue").hasAnyRole("AGENT", "ADMIN")
+							.requestMatchers("/api/conversations/*/assign").hasRole("AGENT")
+							.anyRequest().authenticated();
+				})
 				// Authorization: Bearer <token> -> semnatura + "exp" + "iss" verificate -> UserPrincipal
 				.oauth2ResourceServer(rs -> rs
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(new JwtUserPrincipalConverter()))

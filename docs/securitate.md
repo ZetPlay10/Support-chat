@@ -48,6 +48,7 @@ Rolul este copiat în token la login, deci o schimbare de rol se aplică după u
 |---|:-:|:-:|:-:|:-:|
 | `POST /api/auth/register` | ✅ | ✅ | ✅ | ✅ |
 | `POST /api/auth/login` | ✅ | ✅ | ✅ | ✅ |
+| `GET /v3/api-docs`, `/v3/api-docs.yaml`, `/swagger-ui.html` *(doar profilul `dev`)* | ✅ | ✅ | ✅ | ✅ |
 | `GET /api/auth/me` | ❌ 401 | ✅ | ✅ | ✅ |
 | `POST /api/conversations` (deschide conversație) | ❌ 401 | ✅ | ❌ 403 | ❌ 403 |
 | `GET /api/conversations` (conversațiile mele) | ❌ 401 | 🔸 deschise de el | 🔸 preluate de el | ✅ toate |
@@ -78,6 +79,9 @@ Verificarea la `SUBSCRIBE` este obligatorie: altfel oricine s-ar putea abona la 
 Trei niveluri, de la general la specific:
 
 1. **Filtre / reguli pe URL** — `SecurityConfig`: token valid (401) și rolul potrivit pentru endpoint (403).
+   Publice fără token: `POST /api/auth/register`, `POST /api/auth/login` și, doar cu profilul `dev`,
+   documentația OpenAPI / Swagger UI. În afara profilului `dev`, springdoc e oprit și căile lui cer token.
+   Swagger UI nu păstrează token-ul introdus la „Authorize” după închiderea paginii.
 2. **Metodă** — `@PreAuthorize` pe service-uri: rolul este verificat din nou, indiferent dacă metoda
    e apelată din REST sau, mai târziu, din WebSocket.
 3. **Date** — în service (`checkAccess`, `hasParticipant`): utilizatorul face parte din conversație.
